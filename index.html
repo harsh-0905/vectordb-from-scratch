@@ -1,0 +1,1472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HarshDB — Vector Search Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+/* ══════════════════════════════════════════
+   DESIGN TOKENS
+══════════════════════════════════════════ */
+:root {
+  --void:    #050508;
+  --deep:    #09090f;
+  --surface: #0e0e18;
+  --lift:    #141422;
+  --rim:     #1e1e30;
+  --glow:    #7c6fff;
+  --glow2:   #00e5ff;
+  --amber:   #ffbe45;
+  --rose:    #ff5572;
+  --emerald: #00e8a2;
+  --text:    #e8e8f5;
+  --sub:     #8888aa;
+  --dim:     #3a3a55;
+
+  --cs:      #00e5ff;
+  --math:    #c084fc;
+  --food:    #ffbe45;
+  --sports:  #00e8a2;
+
+  --r: 8px;
+  --r2: 14px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+}
+
+/* ── NOISE OVERLAY ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+
+/* ── AMBIENT GLOW ── */
+.ambient {
+  position: fixed; border-radius: 50%; filter: blur(120px);
+  pointer-events: none; z-index: 0; opacity: 0.12;
+}
+.ambient-1 { width: 600px; height: 600px; background: var(--glow); top: -200px; left: -100px; }
+.ambient-2 { width: 400px; height: 400px; background: var(--glow2); bottom: -100px; right: 200px; }
+.ambient-3 { width: 300px; height: 300px; background: var(--amber); bottom: 100px; left: 300px; opacity: 0.07; }
+
+/* ── LAYOUT ── */
+#app {
+  position: relative; z-index: 1;
+  display: grid;
+  grid-template-rows: 56px 1fr;
+  grid-template-columns: 280px 1fr 380px;
+  height: 100vh;
+  gap: 0;
+}
+
+/* ── HEADER ── */
+header {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 24px;
+  background: rgba(9,9,15,0.85);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--rim);
+  position: relative;
+}
+
+.logo {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo-mark {
+  width: 28px; height: 28px;
+  background: linear-gradient(135deg, var(--glow), var(--glow2));
+  border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 800; color: #fff;
+  font-family: 'Space Mono', monospace;
+}
+
+.logo span { color: var(--sub); font-weight: 400; }
+
+.pill {
+  font-family: 'Space Mono', monospace;
+  font-size: 9px; letter-spacing: 1.5px;
+  padding: 3px 10px; border-radius: 20px;
+  border: 1px solid var(--rim);
+  color: var(--dim);
+}
+.pill.active { border-color: rgba(124,111,255,0.4); color: var(--glow); background: rgba(124,111,255,0.08); }
+.pill.ok     { border-color: rgba(0,232,162,0.4);   color: var(--emerald); background: rgba(0,232,162,0.08); }
+.pill.err    { border-color: rgba(255,85,114,0.4);   color: var(--rose); background: rgba(255,85,114,0.08); }
+
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+#statsLabel {
+  font-family: 'Space Mono', monospace;
+  font-size: 10px; color: var(--sub); letter-spacing: 0.5px;
+}
+
+/* ══════════════════════════════════════════
+   LEFT PANEL
+══════════════════════════════════════════ */
+.left {
+  background: var(--deep);
+  border-right: 1px solid var(--rim);
+  overflow-y: auto; overflow-x: hidden;
+  padding: 20px 16px;
+  display: flex; flex-direction: column; gap: 22px;
+}
+
+.left::-webkit-scrollbar { width: 2px; }
+.left::-webkit-scrollbar-thumb { background: var(--rim); }
+
+.section-label {
+  font-family: 'Space Mono', monospace;
+  font-size: 8px; letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 10px;
+  display: flex; align-items: center; gap: 8px;
+}
+.section-label::after {
+  content: ''; flex: 1; height: 1px; background: var(--rim);
+}
+
+/* SEARCH INPUT */
+.search-wrap {
+  position: relative;
+}
+.search-wrap input {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  color: var(--text);
+  padding: 10px 14px 10px 38px;
+  border-radius: var(--r);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.search-wrap input:focus {
+  border-color: var(--glow);
+  box-shadow: 0 0 0 3px rgba(124,111,255,0.12);
+}
+.search-wrap input::placeholder { color: var(--dim); }
+.search-icon {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  color: var(--dim); font-size: 14px; pointer-events: none;
+}
+
+/* BUTTONS */
+.btn {
+  width: 100%; padding: 10px 16px;
+  border: none; border-radius: var(--r);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all 0.2s;
+  letter-spacing: 0.3px;
+}
+.btn-primary {
+  background: linear-gradient(135deg, var(--glow) 0%, #5a52e8 100%);
+  color: #fff;
+  box-shadow: 0 4px 20px rgba(124,111,255,0.3);
+}
+.btn-primary:hover { box-shadow: 0 6px 28px rgba(124,111,255,0.5); transform: translateY(-1px); }
+.btn-primary:active { transform: translateY(0); }
+.btn-primary:disabled { opacity: 0.45; transform: none; cursor: wait; }
+
+.btn-ghost {
+  background: var(--surface);
+  color: var(--sub);
+  border: 1px solid var(--rim);
+}
+.btn-ghost:hover { background: var(--lift); color: var(--text); }
+.btn-ghost:disabled { opacity: 0.45; cursor: wait; }
+
+.btn-green {
+  background: rgba(0,232,162,0.1);
+  color: var(--emerald);
+  border: 1px solid rgba(0,232,162,0.25);
+}
+.btn-green:hover { background: rgba(0,232,162,0.2); }
+.btn-green:disabled { opacity: 0.45; cursor: wait; }
+
+/* ALGO SELECTOR */
+.algo-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+.algo-chip {
+  padding: 8px 4px; border-radius: var(--r);
+  border: 1px solid var(--rim);
+  background: var(--surface);
+  color: var(--sub);
+  font-family: 'Space Mono', monospace;
+  font-size: 8px; letter-spacing: 1px;
+  text-align: center; cursor: pointer;
+  transition: all 0.2s;
+}
+.algo-chip:hover { border-color: var(--glow); color: var(--glow); }
+.algo-chip.on {
+  border-color: var(--glow);
+  color: var(--glow);
+  background: rgba(124,111,255,0.12);
+  box-shadow: inset 0 0 12px rgba(124,111,255,0.08);
+}
+
+/* SELECT */
+select {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  color: var(--text);
+  padding: 9px 11px;
+  border-radius: var(--r);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 12px; outline: none;
+  cursor: pointer; transition: border-color 0.2s;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' viewBox='0 0 12 7'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%233a3a55' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 32px;
+}
+select:focus { border-color: var(--glow); }
+select option { background: var(--surface); }
+
+/* SLIDER */
+.slider-wrap { display: flex; flex-direction: column; gap: 5px; }
+.slider-header { display: flex; justify-content: space-between; align-items: center; }
+.slider-val {
+  font-family: 'Space Mono', monospace;
+  font-size: 13px; color: var(--glow); font-weight: 700;
+}
+input[type=range] {
+  width: 100%; height: 4px;
+  -webkit-appearance: none; appearance: none;
+  background: linear-gradient(to right, var(--glow) var(--pct, 40%), var(--rim) var(--pct, 40%));
+  border-radius: 2px; outline: none; border: none; padding: 0;
+  cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--glow);
+  box-shadow: 0 0 8px rgba(124,111,255,0.6);
+  transition: transform 0.15s;
+}
+input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+/* LEGEND */
+.legend-item {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 11px; color: var(--sub);
+  padding: 4px 0;
+}
+.legend-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+}
+
+/* FORM FIELDS */
+input[type=text], textarea {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  color: var(--text);
+  padding: 9px 12px;
+  border-radius: var(--r);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 12px; outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+input[type=text]:focus, textarea:focus {
+  border-color: var(--glow);
+  box-shadow: 0 0 0 3px rgba(124,111,255,0.1);
+}
+input[type=text]::placeholder, textarea::placeholder { color: var(--dim); }
+textarea { resize: vertical; min-height: 90px; line-height: 1.6; }
+
+/* ══════════════════════════════════════════
+   CENTER — SCATTER
+══════════════════════════════════════════ */
+.center {
+  position: relative; overflow: hidden;
+  background: var(--void);
+}
+#scatter {
+  display: block; width: 100%; height: 100%;
+}
+
+/* ══════════════════════════════════════════
+   RIGHT PANEL
+══════════════════════════════════════════ */
+.right {
+  background: var(--deep);
+  border-left: 1px solid var(--rim);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+/* TABS */
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--rim);
+  flex-shrink: 0;
+  padding: 0 4px;
+  gap: 2px;
+}
+.tab-btn {
+  flex: 1; padding: 14px 8px;
+  background: none; border: none;
+  color: var(--sub);
+  font-family: 'Space Mono', monospace;
+  font-size: 8px; letter-spacing: 2px;
+  cursor: pointer; border-bottom: 2px solid transparent;
+  transition: all 0.2s; position: relative; top: 1px;
+  text-transform: uppercase;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.on { color: var(--glow); border-bottom-color: var(--glow); }
+
+.tab-pane { display: none; flex: 1; overflow-y: auto; padding: 20px 16px; flex-direction: column; gap: 20px; }
+.tab-pane.on { display: flex; }
+.tab-pane::-webkit-scrollbar { width: 2px; }
+.tab-pane::-webkit-scrollbar-thumb { background: var(--rim); }
+
+/* LATENCY DISPLAY */
+.latency-card {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--r2);
+  padding: 16px 18px;
+  display: flex; align-items: center; gap: 16px;
+}
+.lat-num {
+  font-family: 'Space Mono', monospace;
+  font-size: 34px; font-weight: 700;
+  line-height: 1;
+  background: linear-gradient(135deg, var(--glow2), var(--glow));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.lat-unit {
+  font-family: 'Space Mono', monospace;
+  font-size: 11px; color: var(--sub);
+  margin-top: 2px;
+}
+.lat-right { flex: 1; }
+.lat-algo {
+  font-family: 'Space Mono', monospace;
+  font-size: 9px; color: var(--glow); letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+.lat-detail { font-size: 10px; color: var(--sub); }
+
+/* RESULT CARDS */
+.result-list { display: flex; flex-direction: column; gap: 8px; }
+.rcard {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--r2);
+  padding: 12px 14px;
+  cursor: default;
+  transition: border-color 0.2s, transform 0.15s;
+  animation: slideIn 0.2s ease backwards;
+}
+.rcard:hover { border-color: var(--dim); transform: translateX(2px); }
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.rcard:nth-child(2) { animation-delay: 0.04s; }
+.rcard:nth-child(3) { animation-delay: 0.08s; }
+.rcard:nth-child(4) { animation-delay: 0.12s; }
+.rcard:nth-child(5) { animation-delay: 0.16s; }
+
+.r-rank {
+  font-family: 'Space Mono', monospace;
+  font-size: 8px; color: var(--dim); letter-spacing: 1.5px;
+  margin-bottom: 5px;
+}
+.r-label { font-size: 13px; font-weight: 500; margin-bottom: 8px; }
+.r-footer { display: flex; align-items: center; gap: 6px; }
+.r-cat {
+  font-family: 'Space Mono', monospace;
+  font-size: 8px; padding: 3px 8px; border-radius: 20px;
+  letter-spacing: 1px;
+}
+.r-dist { font-family: 'Space Mono', monospace; font-size: 9px; color: var(--sub); margin-left: auto; }
+.r-del {
+  background: rgba(255,85,114,0.1);
+  border: 1px solid rgba(255,85,114,0.2);
+  color: var(--rose); border-radius: 5px;
+  font-size: 10px; padding: 3px 8px; cursor: pointer;
+  font-family: inherit; transition: background 0.2s; width: auto;
+}
+.r-del:hover { background: rgba(255,85,114,0.22); }
+
+/* VEC CHART */
+#vecCvs {
+  display: block; width: 100%;
+  border-radius: var(--r);
+  background: var(--surface);
+}
+
+/* BENCH */
+.bench-card {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--r2);
+  padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.bench-row { display: flex; flex-direction: column; gap: 5px; }
+.bench-meta { display: flex; justify-content: space-between; align-items: baseline; }
+.bench-name { font-size: 10px; font-weight: 500; }
+.bench-val { font-family: 'Space Mono', monospace; font-size: 9px; color: var(--sub); }
+.bench-track { height: 5px; background: var(--rim); border-radius: 3px; overflow: hidden; }
+.bench-fill { height: 100%; border-radius: 3px; transition: width 0.6s cubic-bezier(.34,1.56,.64,1); }
+
+/* HNSW LAYERS */
+.layers-wrap { display: flex; flex-direction: column; gap: 6px; }
+.layer-row { display: flex; align-items: center; gap: 8px; }
+.layer-id { font-family: 'Space Mono', monospace; font-size: 8px; color: var(--glow); width: 22px; text-align: right; flex-shrink: 0; }
+.layer-track { flex: 1; height: 4px; background: var(--rim); border-radius: 2px; overflow: hidden; }
+.layer-fill { height: 100%; background: linear-gradient(90deg, var(--glow), var(--glow2)); border-radius: 2px; opacity: 0.7; transition: width 0.4s ease; }
+.layer-count { font-family: 'Space Mono', monospace; font-size: 9px; color: var(--sub); width: 80px; text-align: right; flex-shrink: 0; }
+
+/* ── DOCS TAB ── */
+.ollama-box {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--r2);
+  padding: 14px 16px;
+  font-size: 11px; line-height: 1.8;
+}
+.ollama-box.ok  { border-color: rgba(0,232,162,0.25); }
+.ollama-box.err { border-color: rgba(255,85,114,0.25); }
+
+.doc-cards { display: flex; flex-direction: column; gap: 8px; }
+.dcard {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--r2);
+  padding: 12px 14px;
+  animation: slideIn 0.2s ease;
+}
+.dcard-title { font-size: 12px; font-weight: 500; color: var(--emerald); margin-bottom: 5px; }
+.dcard-preview { font-size: 10px; color: var(--sub); line-height: 1.6; margin-bottom: 8px; }
+.dcard-foot { display: flex; justify-content: space-between; align-items: center; }
+.dcard-words { font-family: 'Space Mono', monospace; font-size: 9px; color: var(--dim); }
+
+.insert-status { font-size: 11px; color: var(--sub); min-height: 18px; }
+
+/* ── RAG TAB ── */
+.chat-wrap { display: flex; flex-direction: column; gap: 14px; }
+.chat-q {
+  background: rgba(124,111,255,0.1);
+  border: 1px solid rgba(124,111,255,0.2);
+  border-radius: var(--r2) var(--r2) var(--r2) 4px;
+  padding: 12px 14px;
+  font-size: 12px; line-height: 1.6;
+}
+.chat-a {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: 4px var(--r2) var(--r2) var(--r2);
+  padding: 14px;
+}
+.chat-a-header {
+  display: flex; align-items: center; gap: 6px;
+  font-family: 'Space Mono', monospace;
+  font-size: 8px; color: var(--emerald); letter-spacing: 2px;
+  margin-bottom: 10px;
+}
+.chat-a-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--emerald);
+  animation: pulse 2s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+.chat-a-text {
+  font-size: 12px; line-height: 1.8; white-space: pre-wrap;
+  color: var(--text);
+}
+.chat-ctx { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rim); }
+.chat-ctx-label {
+  font-family: 'Space Mono', monospace;
+  font-size: 8px; letter-spacing: 1.5px; color: var(--dim);
+  margin-bottom: 7px;
+}
+.ctx-chip {
+  display: inline-block;
+  font-size: 9px; padding: 3px 8px; border-radius: 20px; margin: 2px;
+  background: rgba(124,111,255,0.08);
+  border: 1px solid rgba(124,111,255,0.18);
+  color: var(--glow); cursor: pointer;
+  font-family: 'Space Mono', monospace;
+  transition: background 0.15s;
+}
+.ctx-chip:hover { background: rgba(124,111,255,0.2); }
+.ctx-expand {
+  display: none; font-size: 10px; color: var(--sub);
+  line-height: 1.6; margin-top: 7px; padding: 10px;
+  background: var(--void); border-radius: var(--r);
+}
+.thinking {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 11px; color: var(--sub);
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--r2);
+}
+.spinner {
+  width: 16px; height: 16px;
+  border: 2px solid var(--rim);
+  border-top-color: var(--glow);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.type-cursor::after {
+  content: '▌';
+  animation: blink 0.9s step-end infinite;
+  color: var(--glow);
+}
+@keyframes blink { 50%{ opacity: 0; } }
+
+/* RAG INPUT AREA */
+.rag-controls { display: flex; gap: 6px; }
+.rag-k-select {
+  width: auto; flex-shrink: 0;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  color: var(--text);
+  padding: 9px 28px 9px 10px;
+  border-radius: var(--r);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 12px; outline: none;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%233a3a55' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+.rag-k-select option { background: var(--surface); }
+
+/* ── TOOLTIP ── */
+#tip {
+  position: fixed; display: none;
+  background: var(--lift);
+  border: 1px solid var(--rim);
+  border-radius: var(--r);
+  padding: 8px 12px;
+  font-size: 11px;
+  pointer-events: none;
+  z-index: 999; max-width: 200px; line-height: 1.6;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+
+/* ── EMPTY STATES ── */
+.empty { color: var(--dim); font-size: 11px; padding: 8px 0; line-height: 1.7; }
+
+/* ── FLEX HELPERS ── */
+.flex-col { display: flex; flex-direction: column; gap: 8px; }
+.flex-row { display: flex; gap: 6px; }
+
+/* DIVIDER */
+.divider { height: 1px; background: var(--rim); margin: 2px 0; }
+
+/* Count badge */
+.count-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; border-radius: 9px;
+  background: rgba(124,111,255,0.15);
+  color: var(--glow);
+  font-family: 'Space Mono', monospace;
+  font-size: 9px; padding: 0 5px;
+}
+</style>
+</head>
+<body>
+
+<div class="ambient ambient-1"></div>
+<div class="ambient ambient-2"></div>
+<div class="ambient ambient-3"></div>
+
+<div id="app">
+
+  <!-- ══ HEADER ══ -->
+  <header>
+    <div class="logo">
+      <div class="logo-mark">H</div>
+      HarshDB <span>· Vector Search Engine</span>
+    </div>
+    <div style="width:1px;height:20px;background:var(--rim);margin:0 4px"></div>
+    <span class="pill active">HNSW</span>
+    <span class="pill">KD-TREE</span>
+    <span class="pill">BRUTE FORCE</span>
+    <span class="pill" id="ollamaBadge">OLLAMA…</span>
+    <div class="header-right">
+      <span id="statsLabel" class="empty">loading…</span>
+    </div>
+  </header>
+
+  <!-- ══ LEFT PANEL ══ -->
+  <aside class="left">
+
+    <div>
+      <div class="section-label">Search</div>
+      <div class="flex-col">
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input type="text" id="qInput" placeholder="binary tree, sushi, basketball…" />
+        </div>
+        <button class="btn btn-primary" onclick="runSearch()">⚡ Search Vectors</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Algorithm</div>
+      <div class="algo-grid">
+        <div class="algo-chip on" data-algo="hnsw"      onclick="setAlgo(this)">HNSW</div>
+        <div class="algo-chip"   data-algo="kdtree"     onclick="setAlgo(this)">KD-TREE</div>
+        <div class="algo-chip"   data-algo="bruteforce" onclick="setAlgo(this)">BRUTE</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Distance Metric</div>
+      <select id="metric">
+        <option value="cosine">Cosine Similarity</option>
+        <option value="euclidean">Euclidean Distance</option>
+        <option value="manhattan">Manhattan Distance</option>
+      </select>
+    </div>
+
+    <div>
+      <div class="section-label">Top-K Results</div>
+      <div class="slider-wrap">
+        <div class="slider-header">
+          <span style="font-size:11px;color:var(--sub)">Nearest neighbors</span>
+          <span class="slider-val" id="kLabel">5</span>
+        </div>
+        <input type="range" id="kSlider" min="1" max="10" value="5"
+          oninput="document.getElementById('kLabel').textContent=this.value;this.style.setProperty('--pct',((this.value-1)/9*100)+'%')">
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div>
+      <div class="section-label">Semantic Clusters</div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--cs);box-shadow:0 0 6px var(--cs)"></div>CS / Algorithms</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--math);box-shadow:0 0 6px var(--math)"></div>Mathematics</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--food);box-shadow:0 0 6px var(--food)"></div>Food &amp; Cooking</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--sports);box-shadow:0 0 6px var(--sports)"></div>Sports &amp; Games</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--emerald);box-shadow:0 0 6px var(--emerald)"></div>Documents (RAG)</div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div>
+      <div class="section-label">Insert Demo Vector</div>
+      <div class="flex-col">
+        <input type="text" id="addMeta" placeholder="Description…" />
+        <select id="addCat">
+          <option value="cs">CS / Algorithms</option>
+          <option value="math">Mathematics</option>
+          <option value="food">Food &amp; Cooking</option>
+          <option value="sports">Sports &amp; Games</option>
+        </select>
+        <button class="btn btn-ghost" onclick="addVector()">+ Insert Vector</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Benchmark</div>
+      <button class="btn btn-ghost" onclick="runBenchmark()">▶ Compare All Algorithms</button>
+    </div>
+
+  </aside>
+
+  <!-- ══ CENTER — SCATTER PLOT ══ -->
+  <main class="center">
+    <canvas id="scatter"></canvas>
+  </main>
+
+  <!-- ══ RIGHT PANEL ══ -->
+  <section class="right">
+
+    <div class="tabs">
+      <button class="tab-btn on" onclick="switchTab('search',this)">SEARCH</button>
+      <button class="tab-btn"   onclick="switchTab('docs',this)">DOCUMENTS</button>
+      <button class="tab-btn"   onclick="switchTab('rag',this)">ASK AI</button>
+    </div>
+
+    <!-- ── SEARCH TAB ── -->
+    <div class="tab-pane on" id="tab-search">
+
+      <div>
+        <div class="section-label">Search Latency</div>
+        <div class="latency-card">
+          <div>
+            <div class="lat-num" id="latNum">—</div>
+            <div class="lat-unit" id="latUnit">no query</div>
+          </div>
+          <div class="lat-right">
+            <div class="lat-algo" id="latAlgo">HNSW · COSINE</div>
+            <div class="lat-detail" id="latDetail">Run a search to measure latency</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Top Matches</div>
+        <div class="result-list" id="results">
+          <div class="empty">Run a search to see nearest neighbors…</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Query Embedding (16D)</div>
+        <canvas id="vecCvs" height="72"></canvas>
+      </div>
+
+      <div id="benchSec" style="display:none">
+        <div class="section-label">Algorithm Comparison</div>
+        <div class="bench-card" id="benchBars"></div>
+      </div>
+
+      <div>
+        <div class="section-label">HNSW Graph Layers</div>
+        <div class="layers-wrap" id="layers">
+          <div class="empty">Loading graph structure…</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── DOCS TAB ── -->
+    <div class="tab-pane" id="tab-docs">
+
+      <div>
+        <div class="section-label">Ollama Status</div>
+        <div class="ollama-box" id="ollamaStatus">Checking connection…</div>
+      </div>
+
+      <div>
+        <div class="section-label">Insert Document</div>
+        <div class="flex-col">
+          <input type="text" id="docTitle" placeholder="Title / topic…" />
+          <textarea id="docText" placeholder="Paste lecture notes, textbook paragraphs, articles…&#10;&#10;Long text is automatically split into overlapping chunks. Each chunk gets its own 768D embedding via Ollama."></textarea>
+          <button class="btn btn-green" id="insertDocBtn" onclick="insertDocument()">⚡ Embed &amp; Insert</button>
+          <div class="insert-status" id="insertStatus"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">
+          Stored Documents
+          <span class="count-badge" id="docCountLabel">0</span>
+        </div>
+        <div class="doc-cards" id="docList">
+          <div class="empty">No documents yet. Insert some above.</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── RAG TAB ── -->
+    <div class="tab-pane" id="tab-rag">
+
+      <div>
+        <div class="section-label">Ask Your Documents</div>
+        <div class="flex-col">
+          <textarea id="ragQuestion" rows="3" placeholder="What is dynamic programming?&#10;Explain the main concept of HNSW.&#10;Summarize the key ideas from…"></textarea>
+          <div class="rag-controls">
+            <select class="rag-k-select" id="ragK">
+              <option value="2">Top 2</option>
+              <option value="3" selected>Top 3</option>
+              <option value="5">Top 5</option>
+            </select>
+            <button class="btn btn-green" id="askBtn" onclick="askAI()" style="flex:1">🤖 Ask AI</button>
+          </div>
+          <div style="font-size:10px;color:var(--dim)">Ctrl+Enter to send · Answers grounded in your documents</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Conversation</div>
+        <div class="chat-wrap" id="chatHistory">
+          <div class="empty">Ask a question about your inserted documents…</div>
+        </div>
+      </div>
+
+    </div>
+
+  </section>
+
+</div><!-- #app -->
+
+<div id="tip"></div>
+
+<script>
+/* ════════════════════════════════════════════
+   CONFIG
+════════════════════════════════════════════ */
+const API  = 'http://localhost:8080';
+const DIMS = 16;
+
+const COL = {
+  cs:      '#00e5ff',
+  math:    '#c084fc',
+  food:    '#ffbe45',
+  sports:  '#00e8a2',
+  doc:     '#00e8a2',
+  default: '#8888aa'
+};
+
+const DIM_COLS = [
+  '#00e5ff','#00e5ff','#00e5ff','#00e5ff',
+  '#c084fc','#c084fc','#c084fc','#c084fc',
+  '#ffbe45','#ffbe45','#ffbe45','#ffbe45',
+  '#00e8a2','#00e8a2','#00e8a2','#00e8a2',
+];
+
+/* ════════════════════════════════════════════
+   STATE
+════════════════════════════════════════════ */
+let allItems=[], pcaPoints=[], hitIds=new Set();
+let queryPt=null, hoverItem=null, pulse=0, selAlgo='hnsw', searchResults=[];
+
+/* ════════════════════════════════════════════
+   TABS
+════════════════════════════════════════════ */
+function switchTab(name, el) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('on'));
+  if (el) el.classList.add('on');
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('on'));
+  document.getElementById('tab-' + name).classList.add('on');
+  if (name === 'docs') { loadDocList(); checkOllamaStatus(); }
+}
+
+/* ════════════════════════════════════════════
+   TEXT → 16D EMBEDDING
+════════════════════════════════════════════ */
+const KW = {
+  cs:     ['algorithm','data','tree','graph','array','linked','hash','stack','queue','sort','binary','dynamic','programming','recursion','complexity','pointer','node','search','insert','bfs','dfs','heap','trie'],
+  math:   ['calculus','matrix','probability','theorem','integral','derivative','linear','algebra','equation','function','prime','modular','statistics','proof','number','vector','set'],
+  food:   ['food','pizza','sushi','ramen','pasta','recipe','cook','eat','restaurant','dish','ingredient','flavor','spice','noodle','bread','taco','fish','rice','soup','burger'],
+  sports: ['sport','basketball','football','tennis','chess','swim','game','play','score','team','athlete','competition','match','tournament','olympic','cricket','dribble']
+};
+
+function textToEmbedding(text) {
+  const t = text.toLowerCase(), ws = t.split(/\s+/);
+  const s = {cs:0,math:0,food:0,sports:0};
+  for (const w of ws)
+    for (const [cat,kws] of Object.entries(KW))
+      for (const kw of kws) if (w.includes(kw)||kw.startsWith(w)) { s[cat]+=0.35; break; }
+  const mx = Math.max(...Object.values(s), 0.01);
+  const n  = v => Math.min(v/mx*0.88, 0.94);
+  const j  = () => (Math.random()-.5)*.04;
+  const emb= new Array(16).fill(0.08);
+  [[0,s.cs],[4,s.math],[8,s.food],[12,s.sports]].forEach(([i,sc]) => {
+    if (sc<.01) return;
+    const b=n(sc);
+    emb[i]=Math.max(.05,b+j()); emb[i+1]=Math.max(.05,b+j());
+    emb[i+2]=Math.max(.05,b*.92+j()); emb[i+3]=Math.max(.05,b*.87+j());
+  });
+  return emb;
+}
+
+/* ════════════════════════════════════════════
+   PCA 2D
+════════════════════════════════════════════ */
+function pca2D(embs) {
+  const n=embs.length, d=embs[0].length;
+  if (n<2) return embs.map(()=>[0,0]);
+  const mean=new Array(d).fill(0);
+  for (const e of embs) for (let i=0;i<d;i++) mean[i]+=e[i]/n;
+  const X=embs.map(e=>e.map((v,i)=>v-mean[i]));
+  function powerIter(X,excl){
+    let v=new Array(d).fill(0).map(()=>Math.random()-.5);
+    if(excl){let dot=v.reduce((s,vi,i)=>s+vi*excl[i],0);v=v.map((vi,i)=>vi-dot*excl[i]);}
+    let nrm=Math.sqrt(v.reduce((s,vi)=>s+vi*vi,0));v=v.map(vi=>vi/nrm);
+    for(let it=0;it<200;it++){
+      const Xv=X.map(xi=>xi.reduce((s,xij,j)=>s+xij*v[j],0));
+      const nv=new Array(d).fill(0);
+      for(let k=0;k<n;k++) for(let j=0;j<d;j++) nv[j]+=X[k][j]*Xv[k];
+      if(excl){let dot=nv.reduce((s,vi,i)=>s+vi*excl[i],0);for(let i=0;i<d;i++) nv[i]-=dot*excl[i];}
+      nrm=Math.sqrt(nv.reduce((s,vi)=>s+vi*vi,0));
+      if(nrm<1e-10)break;
+      const prev=v.slice();v=nv.map(vi=>vi/nrm);
+      if(v.reduce((s,vi,i)=>s+(vi-prev[i])**2,0)<1e-12)break;
+    }
+    return v;
+  }
+  const pc1=powerIter(X,null), pc2=powerIter(X,pc1);
+  return X.map(x=>[x.reduce((s,v,i)=>s+v*pc1[i],0),x.reduce((s,v,i)=>s+v*pc2[i],0)]);
+}
+
+/* ════════════════════════════════════════════
+   SCATTER PLOT
+════════════════════════════════════════════ */
+const sc  = document.getElementById('scatter');
+const ctx = sc.getContext('2d');
+let bounds = {minX:-1,maxX:1,minY:-1,maxY:1};
+
+function resize() {
+  const r=sc.parentElement.getBoundingClientRect();
+  sc.width=r.width; sc.height=r.height;
+}
+window.addEventListener('resize', resize);
+
+function w2c(wx,wy) {
+  const P=72,W=sc.width,H=sc.height;
+  const rx=bounds.maxX-bounds.minX||1, ry=bounds.maxY-bounds.minY||1;
+  return [P+((wx-bounds.minX)/rx)*(W-2*P), H-P-((wy-bounds.minY)/ry)*(H-2*P)];
+}
+
+function drawFrame() {
+  const W=sc.width, H=sc.height;
+  ctx.clearRect(0,0,W,H);
+
+  // background
+  ctx.fillStyle='#050508'; ctx.fillRect(0,0,W,H);
+
+  // subtle grid
+  ctx.strokeStyle='rgba(30,30,48,0.8)'; ctx.lineWidth=1;
+  for(let i=0;i<=10;i++){
+    const tx=72+(i/10)*(W-144), ty=72+(i/10)*(H-144);
+    ctx.beginPath();ctx.moveTo(tx,72);ctx.lineTo(tx,H-72);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(72,ty);ctx.lineTo(W-72,ty);ctx.stroke();
+  }
+
+  // axis labels
+  ctx.fillStyle='rgba(58,58,85,0.6)';
+  ctx.font='10px "Space Mono",monospace';
+  ctx.fillText('PC₁ →', W/2-22, H-22);
+  ctx.save(); ctx.translate(22, H/2+28); ctx.rotate(-Math.PI/2);
+  ctx.fillText('PC₂ →', 0, 0); ctx.restore();
+
+  // title
+  ctx.fillStyle='rgba(30,30,48,0.9)';
+  ctx.font='11px "Space Mono",monospace';
+  ctx.fillText('2D PCA  ·  Semantic Space', 80, 34);
+
+  // connection lines to hits
+  if (queryPt && hitIds.size>0) {
+    const [qx,qy]=w2c(queryPt.x, queryPt.y);
+    for (const pt of pcaPoints) {
+      if (!hitIds.has(pt.item.id)) continue;
+      const [px,py]=w2c(pt.x,pt.y);
+      ctx.strokeStyle='rgba(124,111,255,0.15)'; ctx.lineWidth=1;
+      ctx.setLineDash([3,5]);
+      ctx.beginPath(); ctx.moveTo(qx,qy); ctx.lineTo(px,py); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // points
+  for (const pt of pcaPoints) {
+    const [cx,cy]=w2c(pt.x,pt.y);
+    const col=COL[pt.item.category]||COL.default;
+    const isHit=hitIds.has(pt.item.id);
+    const r=isHit?9:6;
+
+    // glow halo
+    if (isHit) {
+      const pulse_r = r+8+Math.sin(pulse)*4;
+      ctx.beginPath(); ctx.arc(cx,cy,pulse_r,0,2*Math.PI);
+      ctx.strokeStyle=col+'44'; ctx.lineWidth=1.5; ctx.stroke();
+    }
+
+    // outer glow
+    const grd=ctx.createRadialGradient(cx,cy,0,cx,cy,r*3.5);
+    grd.addColorStop(0, col+(isHit?'99':'55'));
+    grd.addColorStop(1, 'transparent');
+    ctx.beginPath(); ctx.arc(cx,cy,r*3.5,0,2*Math.PI);
+    ctx.fillStyle=grd; ctx.fill();
+
+    // dot
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,2*Math.PI);
+    ctx.fillStyle=col; ctx.fill();
+
+    // hover ring
+    if (hoverItem && hoverItem.id===pt.item.id) {
+      ctx.beginPath(); ctx.arc(cx,cy,r+5,0,2*Math.PI);
+      ctx.strokeStyle=col; ctx.lineWidth=1.5; ctx.stroke();
+    }
+  }
+
+  // query star
+  if (queryPt) {
+    const [qx,qy]=w2c(queryPt.x, queryPt.y);
+    ctx.save(); ctx.translate(qx,qy);
+    ctx.shadowColor='rgba(255,255,255,0.9)'; ctx.shadowBlur=20;
+    ctx.beginPath();
+    for(let i=0;i<10;i++){
+      const a=(i*Math.PI/5)-Math.PI/2, rr=i%2===0?14:5;
+      i===0?ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr):ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);
+    }
+    ctx.closePath();
+    ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.fill();
+    ctx.shadowBlur=0; ctx.restore();
+    ctx.fillStyle='rgba(180,180,210,0.7)';
+    ctx.font='10px "Space Mono",monospace';
+    ctx.fillText('query', qx+18, qy+4);
+  }
+
+  if (!pcaPoints.length) {
+    ctx.fillStyle='rgba(30,30,58,0.8)'; ctx.font='13px "Space Mono",monospace';
+    ctx.textAlign='center';
+    ctx.fillText('Connecting to VectorDB…', W/2, H/2);
+    ctx.textAlign='left';
+  }
+
+  pulse+=0.05;
+  requestAnimationFrame(drawFrame);
+}
+
+// tooltip hover
+sc.addEventListener('mousemove', e => {
+  const rect=sc.getBoundingClientRect();
+  const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+  hoverItem=null; let best=20;
+  for (const pt of pcaPoints){
+    const [cx,cy]=w2c(pt.x,pt.y);
+    const d=Math.hypot(mx-cx, my-cy);
+    if(d<best){best=d;hoverItem=pt.item;}
+  }
+  const tip=document.getElementById('tip');
+  if (hoverItem){
+    const col=COL[hoverItem.category]||COL.default;
+    tip.style.display='block';
+    tip.style.left=(e.clientX+16)+'px';
+    tip.style.top=(e.clientY-10)+'px';
+    tip.innerHTML=`<span style="color:${col};font-size:9px;font-family:'Space Mono',monospace;letter-spacing:1px">[${hoverItem.category.toUpperCase()}]</span><br>${hoverItem.metadata}`;
+  } else tip.style.display='none';
+});
+sc.addEventListener('mouseleave',()=>{hoverItem=null;document.getElementById('tip').style.display='none';});
+
+/* ════════════════════════════════════════════
+   LOAD ITEMS
+════════════════════════════════════════════ */
+async function loadItems() {
+  try {
+    const r=await fetch(API+'/items');
+    allItems=await r.json();
+    if (allItems.length>=2){
+      const coords=pca2D(allItems.map(v=>v.embedding));
+      pcaPoints=allItems.map((item,i)=>({x:coords[i][0],y:coords[i][1],item}));
+      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+      for(const p of pcaPoints){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
+      const px=(x1-x0)*.2||.1, py=(y1-y0)*.2||.1;
+      bounds={minX:x0-px,maxX:x1+px,minY:y0-py,maxY:y1+py};
+    }
+    document.getElementById('statsLabel').textContent=allItems.length+' vectors · '+DIMS+' dims';
+  } catch(_){}
+}
+
+/* ════════════════════════════════════════════
+   DEMO SEARCH
+════════════════════════════════════════════ */
+function setAlgo(el) {
+  document.querySelectorAll('.algo-chip').forEach(b => b.classList.remove('on'));
+  el.classList.add('on');
+  selAlgo = el.dataset.algo;
+
+  // re-run search if there is already a query
+  const text = document.getElementById('qInput').value.trim();
+  if (text) runSearch();
+}
+async function runSearch() {
+  const text=document.getElementById('qInput').value.trim(); if(!text)return;
+  const emb=textToEmbedding(text);
+  const k=parseInt(document.getElementById('kSlider').value);
+  const metric=document.getElementById('metric').value;
+  const url=`${API}/search?v=${emb.join(',')}&k=${k}&metric=${metric}&algo=${selAlgo}`;
+  try {
+    const r=await fetch(url), data=await r.json();
+    searchResults=data.results||[];
+    hitIds=new Set(searchResults.map(r=>r.id));
+    const us=data.latencyUs||0;
+    document.getElementById('latNum').textContent=us<1000?us:(us/1000).toFixed(2);
+    document.getElementById('latUnit').textContent=us<1000?'μs':'ms';
+    document.getElementById('latAlgo').textContent=selAlgo.toUpperCase()+' · '+metric.toUpperCase();
+    document.getElementById('latDetail').textContent='k='+k+' · '+searchResults.length+' results';
+
+    // move query star
+    if (searchResults.length>0){
+      let sx=0,sy=0,sw=0;
+      for(let i=0;i<Math.min(3,searchResults.length);i++){
+        const pt=pcaPoints.find(p=>p.item.id===searchResults[i].id);
+        if(pt){const w=1/(i+1);sx+=pt.x*w;sy+=pt.y*w;sw+=w;}
+      }
+      if(sw>0)queryPt={x:sx/sw+(Math.random()-.5)*.015,y:sy/sw+(Math.random()-.5)*.015};
+    }
+    renderResults(searchResults);
+    drawVecChart(emb);
+  } catch(_){alert('Cannot reach server — is it running on :8080?');}
+}
+
+document.getElementById('qInput').addEventListener('keydown',e=>{if(e.key==='Enter')runSearch();});
+
+function renderResults(results) {
+  if (!results || !results.length) {
+    document.getElementById('results').innerHTML =
+      '<div class="empty">No results found.</div>';
+    return;
+  }
+  document.getElementById('results').innerHTML = results.map((r, i) => {
+    const col = COL[r.category] || COL.default;
+    return `<div class="rcard"
+      onmouseenter="hoverItem={id:${r.id}}"
+      onmouseleave="hoverItem=null">
+      <div class="r-rank">#${i+1} NEAREST NEIGHBOR</div>
+      <div class="r-label">${r.metadata}</div>
+      <div class="r-footer">
+        <span class="r-cat"
+          style="background:${col}15;color:${col};border:1px solid ${col}40">
+          ${r.category.toUpperCase()}
+        </span>
+        <span class="r-dist">${typeof r.distance === 'number'
+          ? r.distance.toFixed(5) : r.distance}</span>
+        <button class="r-del" onclick="deleteItem(${r.id})">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function drawVecChart(emb){
+  const vc=document.getElementById('vecCvs');
+  const W=vc.parentElement.clientWidth; vc.width=W;
+  const vx=vc.getContext('2d');
+  vx.clearRect(0,0,W,72);
+  vx.fillStyle='#0e0e18'; vx.fillRect(0,0,W,72);
+  const bw=(W-4)/DIMS;
+  for(let i=0;i<DIMS;i++){
+    const h=emb[i]*54, x=2+i*bw, col=DIM_COLS[i];
+    vx.shadowColor=col; vx.shadowBlur=4;
+    vx.fillStyle=col+'bb'; vx.fillRect(x+1,58-h,bw-2,h);
+  }
+  vx.shadowBlur=0;
+  vx.font='8px "Space Mono",monospace'; vx.textAlign='center';
+  [['CS',0],['MATH',4],['FOOD',8],['SPORT',12]].forEach(([lbl,gi],i)=>{
+    vx.fillStyle=Object.values(COL)[i]+'66';
+    vx.fillText(lbl, 2+(gi+1.5)*bw, 70);
+  });
+  vx.textAlign='left';
+}
+
+async function runBenchmark() {
+  const text   = document.getElementById('qInput').value.trim() || 'binary tree';
+  const emb    = textToEmbedding(text);
+  const metric = document.getElementById('metric').value;
+
+  document.getElementById('benchSec').style.display = 'block';
+  document.getElementById('benchBars').innerHTML =
+    '<div class="thinking"><div class="spinner"></div>Running benchmark…</div>';
+
+  try {
+    const url = `${API}/benchmark?v=${emb.join(',')}&k=5&metric=${metric}`;
+    const r   = await fetch(url);
+
+    if (!r.ok) {
+      document.getElementById('benchBars').innerHTML =
+        `<div class="empty" style="color:var(--rose)">
+           Server error: ${r.status}
+         </div>`;
+      return;
+    }
+
+    const d = await r.json();
+
+    // make sure we have valid numbers
+    const hnswUs = d.hnswUs       || 1;
+    const kdUs   = d.kdtreeUs     || 1;
+    const bfUs   = d.bruteforceUs || 1;
+
+    const algos = [
+      { lbl: 'Brute Force', us: bfUs,   col: '#ff5572' },
+      { lbl: 'KD-Tree',     us: kdUs,   col: '#00e5ff' },
+      { lbl: 'HNSW',        us: hnswUs, col: '#7c6fff' },
+    ];
+
+    const mx = Math.max(...algos.map(a => a.us), 1);
+
+    document.getElementById('benchBars').innerHTML =
+      algos.map(({ lbl, us, col }) => {
+        const pct  = Math.max((us / mx) * 100, 4);
+        const disp = us < 1000
+          ? us + ' μs'
+          : (us / 1000).toFixed(2) + ' ms';
+        return `<div class="bench-row">
+          <div class="bench-meta">
+            <span class="bench-name" style="color:${col}">${lbl}</span>
+            <span class="bench-val">${disp}</span>
+          </div>
+          <div class="bench-track">
+            <div class="bench-fill"
+              style="width:${pct}%;background:${col}">
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+
+  } catch (err) {
+    document.getElementById('benchBars').innerHTML =
+      `<div class="empty" style="color:var(--rose)">
+         Error: ${err.message}
+       </div>`;
+  }
+}
+
+async function loadHNSW(){
+  try{
+    const r=await fetch(API+'/hnsw-info'), d=await r.json();
+    const maxN=d.nodesPerLayer[0]||1;
+    document.getElementById('layers').innerHTML=d.nodesPerLayer.map((cnt,lyr)=>{
+      const pct=Math.max((cnt/maxN)*100,3), edg=d.edgesPerLayer[lyr]||0;
+      return `<div class="layer-row">
+        <div class="layer-id">L${lyr}</div>
+        <div class="layer-track"><div class="layer-fill" style="width:${pct}%"></div></div>
+        <div class="layer-count">${cnt}n · ${edg}e</div>
+      </div>`;
+    }).join('')||'<div class="empty">Empty index</div>';
+  }catch(_){}
+}
+
+async function addVector() {
+  const meta = document.getElementById('addMeta').value.trim();
+  const cat  = document.getElementById('addCat').value;
+  if (!meta) return;
+
+  const emb = textToEmbedding(meta + ' ' + cat);
+
+  try {
+    const r = await fetch(API + '/insert', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({
+        metadata:  meta,
+        category:  cat,
+        embedding: emb
+      })
+    });
+    const d = await r.json();
+    document.getElementById('addMeta').value = '';
+
+    // reload items so dot appears on scatter plot
+    await loadItems();
+    loadHNSW();
+
+  } catch(_) {
+    alert('Could not insert vector.');
+  }
+}
+
+async function deleteItem(id) {
+  try {
+    await fetch(`${API}/delete/${id}`, { method: 'DELETE' });
+
+    // remove from search results
+    searchResults = searchResults.filter(r => r.id !== id);
+    hitIds.delete(id);
+    renderResults(searchResults);
+
+    // reload scatter plot
+    await loadItems();
+    loadHNSW();
+  } catch(_) {
+    alert('Could not delete item.');
+  }
+}
+/* ════════════════════════════════════════════
+   DOCUMENTS
+════════════════════════════════════════════ */
+async function checkOllamaStatus(){
+  try{
+    const r=await fetch(API+'/status'), d=await r.json();
+    const badge=document.getElementById('ollamaBadge');
+    const box=document.getElementById('ollamaStatus');
+    if(d.ollamaAvailable){
+      badge.className='pill ok'; badge.textContent='OLLAMA ✓';
+      box.className='ollama-box ok';
+      box.innerHTML=`<span style="color:var(--emerald)">● Online</span><br>`+
+        `Embed model: <span style="color:var(--glow)">${d.embedModel}</span><br>`+
+        `Gen model: <span style="color:var(--glow)">${d.genModel}</span><br>`+
+        `Documents: <span style="color:var(--text)">${d.docCount}</span>`;
+    }else{
+      badge.className='pill err'; badge.textContent='OLLAMA ✗';
+      box.className='ollama-box err';
+      box.innerHTML=`<span style="color:var(--rose)">● Offline</span><br><br>`+
+        `<span style="color:var(--sub)">1. Install from ollama.com<br>`+
+        `2. ollama pull nomic-embed-text<br>`+
+        `3. ollama pull llama3.2</span>`;
+    }
+  }catch(_){}
+}
+
+async function insertDocument(){
+  const title=document.getElementById('docTitle').value.trim();
+  const text=document.getElementById('docText').value.trim();
+  const btn=document.getElementById('insertDocBtn');
+  const status=document.getElementById('insertStatus');
+  if(!title||!text){status.textContent='⚠ Need both a title and text.';return;}
+  btn.disabled=true; btn.textContent='Embedding…';
+  status.innerHTML='<span style="color:var(--sub)">Calling Ollama nomic-embed-text…</span>';
+  try{
+    const r=await fetch(API+'/doc/insert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,text})});
+    const d=await r.json();
+    if(d.error){
+      status.innerHTML=`<span style="color:var(--rose)">✗ ${d.error}</span>`;
+    }else{
+      status.innerHTML=`<span style="color:var(--emerald)">✓ ${d.chunks} chunk(s) · ${d.dims}D embeddings</span>`;
+      document.getElementById('docTitle').value='';
+      document.getElementById('docText').value='';
+      const emb16=textToEmbedding(title+' '+text);
+      fetch(API+'/insert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({metadata:title,category:'doc',embedding:emb16})}).then(()=>{loadItems().then(loadHNSW);});
+      loadDocList(); checkOllamaStatus();
+    }
+  }catch(_){status.innerHTML='<span style="color:var(--rose)">✗ Server error</span>';}
+  btn.disabled=false; btn.textContent='⚡ Embed & Insert';
+}
+
+async function loadDocList(){
+  try{
+    const r=await fetch(API+'/doc/list'), docs=await r.json();
+    document.getElementById('docCountLabel').textContent=docs.length;
+    if(!docs.length){document.getElementById('docList').innerHTML='<div class="empty">No documents yet.</div>';return;}
+    document.getElementById('docList').innerHTML=docs.map(d=>`
+      <div class="dcard">
+        <div class="dcard-title">${d.title}</div>
+        <div class="dcard-preview">${d.preview}</div>
+        <div class="dcard-foot">
+          <span class="dcard-words">${d.words} words</span>
+          <button class="r-del" onclick="deleteDoc(${d.id})">✕</button>
+        </div>
+      </div>`).join('');
+  }catch(_){}
+}
+
+async function deleteDoc(id){
+  try{await fetch(`${API}/doc/delete/${id}`,{method:'DELETE'});loadDocList();checkOllamaStatus();}catch(_){}
+}
+
+/* ════════════════════════════════════════════
+   RAG — ASK AI
+════════════════════════════════════════════ */
+document.getElementById('ragQuestion').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.ctrlKey)askAI();});
+
+async function askAI(){
+  const question=document.getElementById('ragQuestion').value.trim(); if(!question)return;
+  const k=parseInt(document.getElementById('ragK').value);
+  const btn=document.getElementById('askBtn');
+  btn.disabled=true; btn.textContent='Thinking…';
+
+  const history=document.getElementById('chatHistory');
+  history.innerHTML='';
+
+  const qDiv=document.createElement('div'); qDiv.className='chat-q';
+  qDiv.textContent=question; history.appendChild(qDiv);
+
+  const thinkDiv=document.createElement('div'); thinkDiv.className='thinking';
+  thinkDiv.innerHTML='<div class="spinner"></div>Retrieving context & generating answer…';
+  history.appendChild(thinkDiv);
+  history.scrollTop=history.scrollHeight;
+
+  // scatter update
+  fetch(API+'/doc/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,k})})
+    .then(res=>res.json()).then(data=>{
+      if(data.contexts&&data.contexts.length>0){
+        hitIds=new Set(); let sx=0,sy=0,sw=0;
+        data.contexts.forEach((ctx,i)=>{
+          const pt=pcaPoints.find(p=>p.item.category==='doc'&&ctx.title.startsWith(p.item.metadata));
+          if(pt){hitIds.add(pt.item.id);const w=1/(i+1);sx+=pt.x*w;sy+=pt.y*w;sw+=w;}
+        });
+        if(sw>0)queryPt={x:sx/sw+(Math.random()-.5)*.015,y:sy/sw+(Math.random()-.5)*.015};
+      }else{
+        hitIds=new Set();
+        const emb16=textToEmbedding(question);
+        fetch(`${API}/search?v=${emb16.join(',')}&k=3&metric=cosine&algo=hnsw`)
+          .then(r2=>r2.json()).then(d2=>{
+            if(d2.results&&d2.results.length>0){
+              let sx=0,sy=0,sw=0;
+              for(let i=0;i<Math.min(3,d2.results.length);i++){
+                const pt=pcaPoints.find(p=>p.item.id===d2.results[i].id);
+                if(pt){const w=1/(i+1);sx+=pt.x*w;sy+=pt.y*w;sw+=w;}
+              }
+              if(sw>0)queryPt={x:sx/sw+(Math.random()-.5)*.015,y:sy/sw+(Math.random()-.5)*.015};
+            }
+          }).catch(()=>{});
+      }
+    }).catch(()=>{});
+
+  try{
+    const r=await fetch(API+'/doc/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,k})});
+    const d=await r.json();
+    thinkDiv.remove();
+    const aDiv=document.createElement('div'); aDiv.className='chat-a';
+    if(d.error){
+      aDiv.innerHTML=`<div class="chat-a-header"><div class="chat-a-dot" style="background:var(--rose)"></div>ERROR</div><div class="chat-a-text" style="color:var(--rose)">${d.error}</div>`;
+    }else{
+      aDiv.innerHTML=`<div class="chat-a-header"><div class="chat-a-dot"></div>${(d.model||'llm').toUpperCase()}</div>`+
+        `<div class="chat-a-text type-cursor" id="typeTarget"></div>`+
+        `<div class="chat-ctx">`+
+          `<div class="chat-ctx-label">RETRIEVED CONTEXT · ${d.contexts.length} chunks</div>`+
+          d.contexts.map((c,i)=>`<span class="ctx-chip" onclick="toggleCtx(${i})">#${i+1} ${c.title} · ${c.distance.toFixed(3)}</span>`+
+            `<div class="ctx-expand" id="ctx-${i}">${c.text}</div>`).join('')+
+        `</div>`;
+      history.appendChild(aDiv);
+      const target=aDiv.querySelector('#typeTarget');
+      const full=d.answer; let ci=0;
+      const timer=setInterval(()=>{
+        if(ci>=full.length){clearInterval(timer);target.classList.remove('type-cursor');return;}
+        target.textContent+=full.slice(ci,ci+3); ci+=3;
+        history.scrollTop=history.scrollHeight;
+      },16);
+    }
+    if(!d.error){/* already appended */}else history.appendChild(aDiv);
+  }catch(e){
+    thinkDiv.remove();
+    const err=document.createElement('div'); err.className='chat-a';
+    err.innerHTML='<div class="chat-a-header">ERROR</div><div class="chat-a-text" style="color:var(--rose)">Server error — is the backend running on :8080?</div>';
+    history.appendChild(err);
+  }
+  document.getElementById('ragQuestion').value='';
+  btn.disabled=false; btn.textContent='🤖 Ask AI';
+  history.scrollTop=history.scrollHeight;
+}
+
+function toggleCtx(i){
+  const el=document.getElementById('ctx-'+i);
+  el.style.display=el.style.display==='block'?'none':'block';
+}
+
+/* ════════════════════════════════════════════
+   BOOT
+════════════════════════════════════════════ */
+resize(); drawFrame();
+loadItems().then(loadHNSW);
+checkOllamaStatus();
+</script>
+</body>
+</html>
